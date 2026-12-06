@@ -28,3 +28,8 @@ def test_csv_example_imports_and_covers_every_kind():
 def test_json_example_imports():
     res = contract.parse_json(block("json"), load_registry())
     assert res.skipped == [] and res.rows_loaded == 6
+
+
+def test_locations_example_imports():
+    res = contract.parse_locations_csv(block("locations"))
+    assert res.skipped == [] and len(res.days) == 4

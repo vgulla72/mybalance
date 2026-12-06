@@ -51,6 +51,17 @@ MIGRATIONS: list[str] = [
     CREATE INDEX observation_lookup ON observation (metric_id, date, source);
     CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT);
     """,
+    # v2: where the person worked each day (location + IANA timezone)
+    """
+    CREATE TABLE day_context (
+        date TEXT NOT NULL,
+        location TEXT NOT NULL,
+        timezone TEXT NOT NULL,
+        source TEXT NOT NULL,
+        import_id INTEGER REFERENCES import_log(id),
+        PRIMARY KEY (date, source)
+    );
+    """,
 ]
 
 

@@ -28,11 +28,35 @@ def conn():
 # --- migrations (AC5) ---
 
 
+def test_v1_database_upgrades_to_v2(tmp_path):
+    path = tmp_path / "old.sqlite"
+    c = sqlite3.connect(path)
+    c.execute("CREATE TABLE schema_version (version INTEGER NOT NULL)")
+    c.executescript("BEGIN;" + MIGRATIONS[0] + "INSERT INTO schema_version VALUES (1);COMMIT;")
+    c.execute(
+        "INSERT INTO observation (date, metric_id, value, source) "
+        "VALUES ('2026-01-01','steps',5,'csv')"
+    )
+    c.commit()
+    c.close()
+    c = connect(path)
+    assert schema_version(c) == 2
+    assert c.execute("SELECT COUNT(*) FROM observation").fetchone()[0] == 1
+    assert c.execute("SELECT COUNT(*) FROM day_context").fetchone()[0] == 0
+
+
 def test_fresh_db_is_created_at_v1(tmp_path):
     c = connect(tmp_path / "db.sqlite")
-    assert schema_version(c) == len(MIGRATIONS) == 1
+    assert schema_version(c) == len(MIGRATIONS) == 2
     tables = {r[0] for r in c.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-    assert {"metric_def", "observation", "import_log", "settings", "schema_version"} <= tables
+    assert {
+        "metric_def",
+        "observation",
+        "import_log",
+        "settings",
+        "schema_version",
+        "day_context",
+    } <= tables
 
 
 def test_rerunning_migrations_is_a_noop(tmp_path):
@@ -41,15 +65,15 @@ def test_rerunning_migrations_is_a_noop(tmp_path):
     add_observations(c, [Observation(D1, "steps", 100)], "csv")
     c.close()
     c = connect(path)  # reopen runs migrate again
-    assert migrate(c) == 1
-    assert c.execute("SELECT COUNT(*) FROM schema_version").fetchone()[0] == 1
+    assert migrate(c) == 2
+    assert c.execute("SELECT COUNT(*) FROM schema_version").fetchone()[0] == 2
     assert c.execute("SELECT COUNT(*) FROM observation").fetchone()[0] == 1
 
 
 def test_sync_registry_mirrors_yaml(conn, reg):
     sync_registry(conn, reg)
     sync_registry(conn, reg)
-    assert conn.execute("SELECT COUNT(*) FROM metric_def").fetchone()[0] == 19
+    assert conn.execute("SELECT COUNT(*) FROM metric_def").fetchone()[0] == 20
     row = conn.execute("SELECT ref_max, lag_days FROM metric_def WHERE id='hba1c'").fetchone()
     assert row == (5.7, 0)
 

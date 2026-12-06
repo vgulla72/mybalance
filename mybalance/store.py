@@ -25,6 +25,13 @@ DEFAULT_SOURCE_PRIORITY: tuple[str, ...] = (
 
 
 @dataclass(frozen=True)
+class DayContext:
+    date: dt.date
+    location: str
+    timezone: str
+
+
+@dataclass(frozen=True)
 class Observation:
     date: dt.date
     metric_id: str
@@ -145,6 +152,46 @@ def get_context(
     end: dt.date | None = None,
     source_priority: Sequence[str] = DEFAULT_SOURCE_PRIORITY,
 ) -> pd.DataFrame:
-    """Work-context metrics (calendar) per date."""
+    """Work-context metrics (calendar) per date, plus location and timezone."""
     ids = [m.id for m in registry.list(kind="context")]
-    return get_daily(conn, registry, ids, start, end, source_priority)
+    ctx = get_daily(conn, registry, ids, start, end, source_priority)
+    loc = get_day_context(conn, start, end, source_priority)
+    return ctx.join(loc, how="outer").sort_index()
+
+
+def add_day_context(
+    conn: sqlite3.Connection,
+    days: Iterable[DayContext],
+    source: str,
+    import_id: int | None = None,
+) -> int:
+    """Store where the person worked each day. Re-importing a date from the same
+    source replaces it."""
+    rows = [(d.date.isoformat(), d.location, d.timezone, source, import_id) for d in days]
+    with conn:
+        conn.executemany("INSERT OR REPLACE INTO day_context VALUES (?,?,?,?,?)", rows)
+    return len(rows)
+
+
+def get_day_context(
+    conn: sqlite3.Connection,
+    start: dt.date | None = None,
+    end: dt.date | None = None,
+    source_priority: Sequence[str] = DEFAULT_SOURCE_PRIORITY,
+) -> pd.DataFrame:
+    """One row per date with columns location and timezone (highest-priority source wins)."""
+    sql = "SELECT date, location, timezone, source FROM day_context WHERE 1=1"
+    params: list = []
+    if start:
+        sql += " AND date >= ?"
+        params.append(start.isoformat())
+    if end:
+        sql += " AND date <= ?"
+        params.append(end.isoformat())
+    raw = pd.read_sql_query(sql, conn, params=params)
+    rank = {s: i for i, s in enumerate(source_priority)}
+    raw["rank"] = raw["source"].map(lambda s: rank.get(s, len(rank)))
+    best = raw.sort_values(["date", "rank"]).drop_duplicates("date", keep="first")
+    out = best.set_index("date")[["location", "timezone"]]
+    out.index = pd.DatetimeIndex(pd.to_datetime(out.index), name="date")
+    return out

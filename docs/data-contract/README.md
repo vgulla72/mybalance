@@ -74,8 +74,27 @@ date,metric_id,value,source
 }
 ```
 
+## Work location (`locations.csv`)
+
+One row per date saying where the person worked, so work-context metrics are computed in local
+time. `location` is a lowercase label (`seattle`, `korea`, `india`, `travel`, `other`, or your
+own); `timezone` is an IANA name.
+
+```locations
+date,location,timezone
+2026-03-01,seattle,America/Los_Angeles
+2026-03-02,travel,Asia/Seoul
+2026-03-03,korea,Asia/Seoul
+2026-03-17,india,Asia/Kolkata
+```
+
+Meetings are stored once in their own timezone. A 9:00 AM KST meeting shows on a Seattle date as
+4:00 PM the previous day (5:00 PM during US daylight saving), on an India date as 5:30 AM, and on a
+Korea date as 9:00 AM. `workday_outside_hours` counts meeting time outside 8 AM to 7 PM local.
+
 ## Storage
 
+Locations go into `day_context` (`date`, `location`, `timezone`, `source`).
 Readings go into the SQLite `observation` table (`date`, `metric_id`, `value`, `source`,
 `import_id`). Each import adds an `import_log` row with counts and the full report as JSON.
 The database lives in `data/mybalance.sqlite`, which is git-ignored.

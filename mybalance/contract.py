@@ -9,13 +9,22 @@ import csv
 import datetime as dt
 import io
 import json
+import re
 import sqlite3
 from collections import Counter
 from dataclasses import dataclass, field
 from typing import Any
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from mybalance.registry import Registry
-from mybalance.store import Observation, add_observations, finish_import, start_import
+from mybalance.store import (
+    DayContext,
+    Observation,
+    add_day_context,
+    add_observations,
+    finish_import,
+    start_import,
+)
 
 
 @dataclass
@@ -111,4 +120,69 @@ def load(
     for source, obs in result.observations_by_source.items():
         add_observations(conn, obs, source, import_id)
     finish_import(conn, import_id, result.rows_read, result.rows_loaded, result.report())
+    return import_id
+
+
+_LOCATION_RE = re.compile(r"^[a-z][a-z0-9_]*$")
+
+
+@dataclass
+class LocationResult:
+    days: list[DayContext] = field(default_factory=list)
+    rows_read: int = 0
+    skipped: list[dict[str, Any]] = field(default_factory=list)
+
+    def report(self) -> dict[str, Any]:
+        return {
+            "rows_read": self.rows_read,
+            "rows_loaded": len(self.days),
+            "rows_skipped": len(self.skipped),
+            "skipped": self.skipped[:200],
+        }
+
+
+def parse_locations_csv(text: str) -> LocationResult:
+    """Parse `date,location,timezone` (one row per date). Location is a lowercase
+    label such as seattle, korea, india or travel; timezone is an IANA name."""
+    reader = csv.DictReader(io.StringIO(text))
+    header = {h.strip() for h in (reader.fieldnames or [])}
+    missing = {"date", "location", "timezone"} - header
+    if missing:
+        raise ValueError(f"CSV header is missing column(s): {', '.join(sorted(missing))}")
+    result = LocationResult()
+    seen: set[dt.date] = set()
+    for line, row in enumerate(reader, start=2):
+        row = {(k or "").strip(): (v or "").strip() for k, v in row.items()}
+        result.rows_read += 1
+
+        def skip(reason: str, line: int = line, row: dict = row) -> None:
+            result.skipped.append({"row": line, "reason": reason, "data": row})
+
+        try:
+            date = dt.date.fromisoformat(row["date"])
+        except ValueError:
+            skip(f"bad date: {row['date']!r} (use YYYY-MM-DD)")
+            continue
+        if date in seen:
+            skip(f"duplicate date: {date}")
+            continue
+        if not _LOCATION_RE.match(row["location"]):
+            skip(f"bad location: {row['location']!r} (lowercase label, e.g. seattle)")
+            continue
+        try:
+            ZoneInfo(row["timezone"])
+        except (ZoneInfoNotFoundError, ValueError):
+            skip(f"unknown timezone: {row['timezone']!r} (use e.g. Asia/Seoul)")
+            continue
+        seen.add(date)
+        result.days.append(DayContext(date, row["location"], row["timezone"]))
+    return result
+
+
+def load_locations(
+    conn: sqlite3.Connection, result: LocationResult, source: str, file_name: str | None = None
+) -> int:
+    import_id = start_import(conn, source, file_name)
+    add_day_context(conn, result.days, source, import_id)
+    finish_import(conn, import_id, result.rows_read, len(result.days), result.report())
     return import_id
