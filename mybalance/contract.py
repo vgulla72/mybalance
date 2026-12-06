@@ -1,0 +1,114 @@
+"""Import data contract: long CSV and JSON, validated against the registry.
+
+See docs/data-contract/README.md.
+"""
+
+from __future__ import annotations
+
+import csv
+import datetime as dt
+import io
+import json
+import sqlite3
+from collections import Counter
+from dataclasses import dataclass, field
+from typing import Any
+
+from mybalance.registry import Registry
+from mybalance.store import Observation, add_observations, finish_import, start_import
+
+
+@dataclass
+class ParseResult:
+    observations_by_source: dict[str, list[Observation]] = field(default_factory=dict)
+    rows_read: int = 0
+    skipped: list[dict[str, Any]] = field(default_factory=list)
+
+    @property
+    def rows_loaded(self) -> int:
+        return sum(len(v) for v in self.observations_by_source.values())
+
+    def report(self) -> dict[str, Any]:
+        reasons = Counter(s["reason"].split(":")[0] for s in self.skipped)
+        return {
+            "rows_read": self.rows_read,
+            "rows_loaded": self.rows_loaded,
+            "rows_skipped": len(self.skipped),
+            "skipped_by_reason": dict(reasons),
+            "skipped": self.skipped[:200],
+        }
+
+
+def _check_row(
+    row: dict[str, Any], line: int, registry: Registry, default_source: str, result: ParseResult
+) -> None:
+    result.rows_read += 1
+
+    def skip(reason: str) -> None:
+        result.skipped.append({"row": line, "reason": reason, "data": row})
+
+    mid = str(row.get("metric_id") or "").strip()
+    if not mid:
+        return skip("missing metric_id")
+    if mid not in registry:
+        return skip(f"unknown metric: {mid}")
+    metric = registry.get(mid)
+    try:
+        date = dt.date.fromisoformat(str(row.get("date") or "").strip())
+    except ValueError:
+        return skip(f"bad date: {row.get('date')!r} (use YYYY-MM-DD)")
+    raw_value = row.get("value")
+    if raw_value is None or str(raw_value).strip() == "":
+        return skip("missing value")
+    try:
+        value = metric.parse_value(
+            raw_value if not isinstance(raw_value, str) else raw_value.strip()
+        )
+    except ValueError:
+        expected = "HH:MM" if metric.value_type == "time" else "a number"
+        return skip(f"bad value: {raw_value!r} (expected {expected})")
+    if value != value:  # NaN
+        return skip(f"bad value: {raw_value!r} (expected a number)")
+    if not metric.plausible_range.contains(value):
+        r = metric.plausible_range
+        return skip(f"out of range: {raw_value} not in {r.min:g} to {r.max:g} {metric.unit}")
+    source = str(row.get("source") or "").strip() or default_source
+    result.observations_by_source.setdefault(source, []).append(Observation(date, mid, value))
+
+
+def parse_csv(text: str, registry: Registry, default_source: str = "csv") -> ParseResult:
+    result = ParseResult()
+    reader = csv.DictReader(io.StringIO(text))
+    header = {h.strip() for h in (reader.fieldnames or [])}
+    missing = {"date", "metric_id", "value"} - header
+    if missing:
+        raise ValueError(f"CSV header is missing column(s): {', '.join(sorted(missing))}")
+    for line, row in enumerate(reader, start=2):
+        clean = {(k or "").strip(): v for k, v in row.items()}
+        _check_row(clean, line, registry, default_source, result)
+    return result
+
+
+def parse_json(text: str, registry: Registry, default_source: str = "json") -> ParseResult:
+    doc = json.loads(text)
+    if not isinstance(doc, dict) or not isinstance(doc.get("observations"), list):
+        raise ValueError('JSON must be an object with an "observations" list')
+    result = ParseResult()
+    for i, row in enumerate(doc["observations"], start=1):
+        if not isinstance(row, dict):
+            result.rows_read += 1
+            result.skipped.append({"row": i, "reason": "not an object", "data": row})
+            continue
+        _check_row(row, i, registry, default_source, result)
+    return result
+
+
+def load(
+    conn: sqlite3.Connection, result: ParseResult, source_label: str, file_name: str | None = None
+) -> int:
+    """Store a parse result and write an import_log entry. Returns the import id."""
+    import_id = start_import(conn, source_label, file_name)
+    for source, obs in result.observations_by_source.items():
+        add_observations(conn, obs, source, import_id)
+    finish_import(conn, import_id, result.rows_read, result.rows_loaded, result.report())
+    return import_id

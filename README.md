@@ -43,6 +43,7 @@ The app opens at http://localhost:8501.
 | Format | `ruff format .` |
 | Type check | `mypy mybalance/` |
 | Privacy guard | `python scripts/check_no_data_files.py` |
+| Print the metric registry and a sample query | `python -m mybalance.demo` |
 | Generate sample data | `python -m mybalance.generator` (arrives with F0.3) |
 
 ## Layout
@@ -51,7 +52,7 @@ The app opens at http://localhost:8501.
 mybalance/        core package: data model, import, insight engine (never imports Streamlit)
 app/Home.py       Streamlit entry point
 app/pages/        Streamlit pages
-config/           metric registry (metrics.yaml)
+config/           metric registry (metrics.yaml): add a metric here, no code change needed
 scripts/          repo checks
 tests/            unit, validation, simulation, ui, e2e
 docs/             ADRs, data contract, release notes
