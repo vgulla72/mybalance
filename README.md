@@ -46,6 +46,8 @@ The app opens at http://localhost:8501.
 | Print the metric registry and a sample query | `python -m mybalance.demo` |
 | Generate sample data (all scenarios) | `python -m mybalance.generator` |
 | One scenario, with a summary | `python -m mybalance.generator --scenario persona --summary` |
+| Run the insight engine on sample data | `python -m mybalance.insights --scenario persona` |
+| Insight engine validation report | `python -m mybalance.insights --validate` |
 
 ## Sample data
 
