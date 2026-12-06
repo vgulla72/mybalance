@@ -44,7 +44,18 @@ The app opens at http://localhost:8501.
 | Type check | `mypy mybalance/` |
 | Privacy guard | `python scripts/check_no_data_files.py` |
 | Print the metric registry and a sample query | `python -m mybalance.demo` |
-| Generate sample data | `python -m mybalance.generator` (arrives with F0.3) |
+| Generate sample data (all scenarios) | `python -m mybalance.generator` |
+| One scenario, with a summary | `python -m mybalance.generator --scenario persona --summary` |
+
+## Sample data
+
+`python -m mybalance.generator` writes a year of fabricated data to `data/sample/<scenario>/`
+for a professional whose meetings run on Korea business hours (8:00 AM to 6:30 PM KST) while
+working ~2 months a quarter from Seattle, ~2 weeks from Korea and ~2 weeks from India. Food is
+logged sporadically. Scenarios: `persona`, `control` (same life, no planted effects),
+`exp_real_effect`, `exp_no_effect`, `exp_low_adherence`. Each folder has `observations.csv`,
+`locations.csv`, `calendar.csv`, `calendar.ics`, `mfp_nutrition.csv` and `ground_truth.json`
+(every planted pattern and the dates it affects). Same `--seed` gives identical files.
 
 ## Layout
 
