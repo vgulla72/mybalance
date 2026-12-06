@@ -68,3 +68,18 @@ metrics:
   - {id: workday_outside_hours, name: Work outside 8 AM to 7 PM, unit: h, group: work_context, kind: context,
      aggregation: sum, meaningful_change: 1, good_direction: neutral, plausible_range: {min: 0, max: 24},
      lag_days: null, decimals: 1}
+  # Addendum B: timing metrics for the circadian rhythm score (F2.4). Local time of day;
+  # bedtime may pass midnight (25:30 = 1:30 AM next day). Sleep times are dated by
+  # wake-up date; meal times only on days food was logged.
+  - {id: bedtime, name: Bedtime, unit: time, group: work_context, kind: context, value_type: time,
+     aggregation: last, meaningful_change: 30, good_direction: neutral,
+     plausible_range: {min: "18:00", max: "36:00"}, lag_days: null, decimals: 0}
+  - {id: wake_time, name: Wake time, unit: time, group: work_context, kind: context, value_type: time,
+     aggregation: last, meaningful_change: 30, good_direction: neutral,
+     plausible_range: {min: "03:00", max: "14:00"}, lag_days: null, decimals: 0}
+  - {id: first_meal_time, name: First meal, unit: time, group: work_context, kind: context,
+     value_type: time, aggregation: min, meaningful_change: 30, good_direction: neutral,
+     plausible_range: {min: "00:00", max: "23:59"}, lag_days: null, decimals: 0}
+  - {id: last_meal_time, name: Last meal, unit: time, group: work_context, kind: context,
+     value_type: time, aggregation: max, meaningful_change: 30, good_direction: neutral,
+     plausible_range: {min: "00:00", max: "28:00"}, lag_days: null, decimals: 0}

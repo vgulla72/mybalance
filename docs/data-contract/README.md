@@ -13,7 +13,8 @@ are converted to it by their own parsers in M4. Every metric is defined in
   `resting_hr`) use the **wake-up date**: the night of Monday into Tuesday is Tuesday.
 - **`value`** is a number, except time-of-day metrics (`value_type: time`, such as
   `first_start` and `last_end`), which are `HH:MM` in 24-hour time and are stored as minutes
-  after midnight.
+  after midnight. `bedtime` (and `last_meal_time`) may pass midnight: write `25:30` for 1:30 AM
+  the next morning.
 - **`source`** is optional. It defaults to `csv` or `json` by file type. When two sources give
   the same metric on the same date, the higher-priority source wins:
   `manual > apple_health > mfp > healthifyme > csv > json > sample`.

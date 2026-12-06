@@ -45,6 +45,17 @@ EFFECTS = {
     "travel_steps": -3000.0,
 }
 HBA1C_RISING = (5.4, 5.6, 5.8)
+# Addendum B: typical local timing by location (minutes after midnight; bedtime may
+# pass 24:00). Seattle bedtime after a late finish follows the last meeting instead.
+RHYTHM = {
+    "seattle": {"bedtime": 23 * 60 + 30, "wake_time": 8 * 60 + 30,
+                "first_meal_time": 9 * 60 + 30, "last_meal_time": 22 * 60 + 30},
+    "korea": {"bedtime": 23 * 60, "wake_time": 6 * 60 + 45,
+              "first_meal_time": 7 * 60 + 30, "last_meal_time": 19 * 60 + 30},
+    "india": {"bedtime": 22 * 60 + 30, "wake_time": 5 * 60 + 15,
+              "first_meal_time": 6 * 60 + 30, "last_meal_time": 20 * 60},
+}  # fmt: skip
+LATE_WIND_DOWN = 75  # minutes from last meeting to bed after a late finish
 DRIFT_DAYS = 42  # P7: resting HR rises linearly over the last 6 weeks
 
 
@@ -380,6 +391,30 @@ def generate(
         for metric_id, v in t.items():
             observations.append((d, metric_id, v))
 
+    # --- timing (Addendum B): bedtime / wake dated by wake-up date; meals on logged days ---
+    trng = _rng(seed, "timing")
+    timing_missing = trng.random(n) < 0.05
+    for i in range(n):
+        if timing_missing[i]:
+            continue
+        r = RHYTHM[home[i]]
+        shift = float(trng.uniform(60, 180)) if (jetlag[i] or travel[i]) else 0.0
+        if home[i] == "seattle" and late_prev[i] and i > 0:
+            bed = context[dates[i - 1]]["last_end"] + LATE_WIND_DOWN + 20 * trng.standard_normal()
+        else:
+            bed = r["bedtime"] + 30 * trng.standard_normal()
+        wake = r["wake_time"] + 30 * trng.standard_normal()
+        observations.append((dates[i], "bedtime", float(round(bed + shift))))
+        observations.append((dates[i], "wake_time", float(round(min(wake + shift, 14 * 60)))))
+        if logged[i]:
+            sd = 60 if home[i] == "india" else 30  # India: irregular meals
+            meal_first = r["first_meal_time"] + sd * trng.standard_normal()
+            meal_last = r["last_meal_time"] + sd * trng.standard_normal()
+            observations.append((dates[i], "first_meal_time", float(round(meal_first))))
+            observations.append(
+                (dates[i], "last_meal_time", float(round(max(meal_last, meal_first + 240))))
+            )
+
     # --- work context as observations (local time) ---
     for d in dates:
         for metric_id, v in context[d].items():
@@ -499,4 +534,7 @@ def _ground_truth(sc, seed, start, end, days, flags, hba1c, exp_days, adhered) -
         "scenario": sc.name, "seed": seed, "start": start.isoformat(), "end": end.isoformat(),
         "baselines": PERSONA if sc.effects else CONTROL, "effects_on": sc.effects,
         "stints": stints, "patterns": patterns, "experiment": exp,
+        "rhythm": {"typical_minutes_by_location": RHYTHM, "late_finish_wind_down": LATE_WIND_DOWN,
+                   "jetlag_shift_minutes": [60, 180], "noise_sd_minutes": 30,
+                   "india_meal_noise_sd_minutes": 60},
     }  # fmt: skip

@@ -29,7 +29,9 @@ def _csv(rows: list[list[str]]) -> str:
     return buf.getvalue()
 
 
-TIME_METRICS = {"first_start", "last_end"}
+TIME_METRICS = {
+    "first_start", "last_end", "bedtime", "wake_time", "first_meal_time", "last_meal_time"
+}  # fmt: skip
 
 
 def _value(metric: str, v: float) -> str:

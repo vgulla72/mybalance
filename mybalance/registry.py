@@ -30,7 +30,8 @@ REQUIRED = (
 )
 KNOWN = set(REQUIRED) | {"value_type", "reference_range", "lag_days", "decimals"}
 _ID_RE = re.compile(r"^[a-z][a-z0-9_]*$")
-_TIME_RE = re.compile(r"^([01]?\d|2[0-3]):([0-5]\d)$")
+# Hours up to 47 so a bedtime after midnight can be written 25:30 (1:30 AM next day).
+_TIME_RE = re.compile(r"^([0-3]?\d|4[0-7]):([0-5]\d)$")
 
 
 class RegistryError(ValueError):
