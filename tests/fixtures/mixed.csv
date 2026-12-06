@@ -1,0 +1,13 @@
+date,metric_id,value,source
+2026-03-02,steps,4200,
+2026-03-02,steps,3100,
+2026-03-02,sleep_score,78,
+2026-03-02,resting_hr,58,
+2026-03-03,steps,9000,
+2026-03-03,first_start,08:30,
+2026-03-03,caffeine_cups,3,
+2026-03-04,stress,7,
+2026-03-04,steps,-50,
+03/05/2026,steps,100,
+2026-03-05,resting_hr,abc,
+2099-01-01,steps,5000,
