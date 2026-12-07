@@ -20,10 +20,10 @@ MEETING_TITLES = (
     "Roadmap review", "Hiring loop", "Vendor sync", "All hands", "Ops review", "Deep dive",
 )  # fmt: skip
 
-# Baselines: (mean, sd) before planted effects. Seattle sleep is 78 before the
+# Baselines: (mean, sd) before planted effects. Seattle sleep is 80 before the
 # late-finish effect (P1), which brings its observed average to ~72.
 PERSONA = {
-    "sleep_score": {"seattle": (78, 6), "korea": (80, 5), "india": (74, 6)},
+    "sleep_score": {"seattle": (80, 6), "korea": (80, 5), "india": (74, 6)},
     "steps": {"seattle": (10000, 1500), "korea": (6000, 1500), "india": (8000, 3500)},
     "resting_hr": {"seattle": (60, 2), "korea": (60, 2), "india": (60, 2)},
 }
@@ -34,8 +34,8 @@ CONTROL = {
 }
 
 EFFECTS = {
-    "P1": -8.0,  # sleep after a workday ending after 10 PM local
-    "P4": 2.0,  # resting HR after a workday starting before 7 AM local
+    "P1": -10.0,  # sleep after a workday ending after 10 PM local
+    "P4": 3.0,  # resting HR after a workday starting before 7 AM local
     "P5_sleep": -10.0,  # jet lag: 3 days after each move
     "P5_rhr": 3.0,
     "P6": -2000.0,  # steps on a heavy meeting day (> 5 h)
@@ -45,6 +45,7 @@ EFFECTS = {
     "travel_steps": -3000.0,
 }
 HBA1C_RISING = (5.4, 5.6, 5.8)
+DRIFT_DAYS = 42  # P7: resting HR rises linearly over the last 6 weeks
 
 
 @dataclass(frozen=True)
@@ -234,7 +235,7 @@ def generate(
     late_prev = np.concatenate([[False], late[:-1]])
     early_prev = np.concatenate([[False], early[:-1]])
     drift = np.zeros(n)
-    drift[-42:] = np.linspace(0, 1, 42)
+    drift[-DRIFT_DAYS:] = np.linspace(0, 1, DRIFT_DAYS)
 
     # --- experiment (last 4 weeks, Korea-stint weekdays) ---
     exp_days: list[dt.date] = []
@@ -469,7 +470,7 @@ def _ground_truth(sc, seed, start, end, days, flags, hba1c, exp_days, adhered) -
             {"id": "P6", "metric": "steps", "effect": E["P6"], "lag_days": 0,
              "condition": "meeting hours > 5 that local day", "dates": _dates(flags, "heavy")},
             {"id": "P7", "metric": "resting_hr", "effect": E["P7"], "lag_days": 0,
-             "condition": "linear drift over the last 42 days",
+             "condition": f"linear drift over the last {DRIFT_DAYS} days",
              "dates": [d.isoformat() for d, f in flags.items() if f["drift"] > 0]},
             {"id": "P8", "metric": "hba1c", "effect": round(HBA1C_RISING[-1] - HBA1C_RISING[0], 1),
              "lag_days": 0, "condition": "last 3 quarterly readings rising",
