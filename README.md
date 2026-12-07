@@ -1,0 +1,64 @@
+# myBalance
+
+myBalance brings your health data (sleep, heart rate, VO2 max, blood sugar, blood pressure,
+steps), your food log and your calendar into one place, shows how they trend over time, and
+points out patterns such as how a busy meeting week affects your sleep.
+
+It runs locally on your Mac. Your data stays on your machine in the git-ignored `data/` folder.
+
+> **Not medical advice.** myBalance is a personal wellness tool, not a medical device.
+> Talk to your doctor before making changes based on what you see here.
+
+## Setup (once)
+
+Needs Python 3.12 or newer.
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+```
+
+For running tests and lint, also install the dev requirements:
+
+```bash
+pip install -r requirements-dev.txt
+```
+
+## Run the app
+
+```bash
+source .venv/bin/activate
+streamlit run app/Home.py
+```
+
+The app opens at http://localhost:8501.
+
+## Other commands
+
+| What | Command |
+|---|---|
+| Run all tests | `pytest` |
+| Lint | `ruff check .` |
+| Format | `ruff format .` |
+| Type check | `mypy mybalance/` |
+| Privacy guard | `python scripts/check_no_data_files.py` |
+| Generate sample data | `python -m mybalance.generator` (arrives with F0.3) |
+
+## Layout
+
+```
+mybalance/        core package: data model, import, insight engine (never imports Streamlit)
+app/Home.py       Streamlit entry point
+app/pages/        Streamlit pages
+config/           metric registry (metrics.yaml)
+scripts/          repo checks
+tests/            unit, validation, simulation, ui, e2e
+docs/             ADRs, data contract, release notes
+data/             your local data (git-ignored, never committed)
+```
+
+## Privacy
+
+`.zip`, `.xml`, `.ics` and `.csv` files cannot be committed outside `tests/fixtures/`. CI fails if
+one is. Apple Health exports and calendar files belong in `data/`.
