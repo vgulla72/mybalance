@@ -71,25 +71,25 @@ def daily_context(
         le = localize(ev, day_tz)
         if le is not None:
             by_date.setdefault(le.date, []).append(le)
-    out: dict[dt.date, dict[str, float]] = {}
-    for date, evs in sorted(by_date.items()):
-        evs.sort(key=lambda e: e.start_min)
-        blocks, run = 0, 1
-        for prev, cur in zip(evs, evs[1:], strict=False):
-            if cur.start_min <= prev.end_min:
-                run += 1
-            else:
-                blocks += run >= 2
-                run = 1
-        blocks += run >= 2
-        out[date] = {
-            "meetings_count": float(len(evs)),
-            "meeting_hours": round(sum(e.end_min - e.start_min for e in evs) / 60, 2),
-            "first_start": float(evs[0].start_min),
-            "last_end": float(min(max(e.end_min for e in evs), 1439)),
-            "back_to_back_blocks": float(blocks),
-            "workday_outside_hours": round(
-                sum(_outside(e.start_min, e.end_min) for e in evs) / 60, 2
-            ),
-        }
-    return out
+    return {date: local_metrics(evs) for date, evs in sorted(by_date.items())}
+
+
+def local_metrics(evs: list[LocalEvent]) -> dict[str, float]:
+    """Work-context metrics for one local date's meetings."""
+    evs = sorted(evs, key=lambda e: e.start_min)
+    blocks, run = 0, 1
+    for prev, cur in zip(evs, evs[1:], strict=False):
+        if cur.start_min <= prev.end_min:
+            run += 1
+        else:
+            blocks += run >= 2
+            run = 1
+    blocks += run >= 2
+    return {
+        "meetings_count": float(len(evs)),
+        "meeting_hours": round(sum(e.end_min - e.start_min for e in evs) / 60, 2),
+        "first_start": float(evs[0].start_min),
+        "last_end": float(min(max(e.end_min for e in evs), 1439)),
+        "back_to_back_blocks": float(blocks),
+        "workday_outside_hours": round(sum(_outside(e.start_min, e.end_min) for e in evs) / 60, 2),
+    }
