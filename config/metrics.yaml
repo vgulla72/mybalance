@@ -1,2 +1,70 @@
-# Metric registry. Filled in by feature F0.2.
-metrics: []
+# myBalance metric registry (F0.2).
+# Every metric is defined once here. Adding an entry is enough for it to be
+# accepted by import and returned by the read API; no code change needed.
+#
+# Fields:
+#   id                stable key (lowercase, digits, underscores)
+#   name, unit        display
+#   group             recovery | activity | vitals | labs | nutrition | work_context
+#   kind              daily | sparse | context
+#   value_type        number (default) | time  (time values are HH:MM, stored as minutes after midnight)
+#   aggregation       sum | mean | last | min | max   (how readings in one day combine)
+#   meaningful_change smallest difference worth reporting (minutes for time metrics)
+#   good_direction    higher | lower | neutral
+#   reference_range   optional {min, max}; general population, "reference, not diagnosis"
+#   plausible_range   {min, max}; import rejects values outside (HH:MM allowed for time metrics)
+#   lag_days          default lag vs work context (null for context metrics)
+#   decimals          display precision
+
+metrics:
+  - {id: sleep_score, name: Sleep score, unit: pts, group: recovery, kind: daily, aggregation: last,
+     meaningful_change: 5, good_direction: higher, plausible_range: {min: 0, max: 100}, lag_days: 1, decimals: 0}
+  - {id: resting_hr, name: Resting heart rate, unit: bpm, group: recovery, kind: daily, aggregation: mean,
+     meaningful_change: 2, good_direction: lower, reference_range: {min: 60, max: 100},
+     plausible_range: {min: 30, max: 150}, lag_days: 1, decimals: 0}
+  - {id: vo2_max, name: VO2 max, unit: mL/kg/min, group: activity, kind: sparse, aggregation: last,
+     meaningful_change: 1.0, good_direction: higher, plausible_range: {min: 10, max: 90}, lag_days: 0, decimals: 1}
+  - {id: steps, name: Steps, unit: steps, group: activity, kind: daily, aggregation: sum,
+     meaningful_change: 1500, good_direction: higher, plausible_range: {min: 0, max: 100000}, lag_days: 0, decimals: 0}
+  - {id: bp_systolic, name: Blood pressure (systolic), unit: mmHg, group: vitals, kind: sparse, aggregation: mean,
+     meaningful_change: 5, good_direction: lower, reference_range: {max: 120},
+     plausible_range: {min: 60, max: 250}, lag_days: 0, decimals: 0}
+  - {id: bp_diastolic, name: Blood pressure (diastolic), unit: mmHg, group: vitals, kind: sparse, aggregation: mean,
+     meaningful_change: 3, good_direction: lower, reference_range: {max: 80},
+     plausible_range: {min: 30, max: 150}, lag_days: 0, decimals: 0}
+  - {id: fasting_glucose, name: Fasting blood sugar, unit: mg/dL, group: labs, kind: sparse, aggregation: last,
+     meaningful_change: 5, good_direction: lower, reference_range: {min: 70, max: 99},
+     plausible_range: {min: 30, max: 500}, lag_days: 0, decimals: 0}
+  - {id: hba1c, name: HbA1c, unit: "%", group: labs, kind: sparse, aggregation: last,
+     meaningful_change: 0.2, good_direction: lower, reference_range: {max: 5.7},
+     plausible_range: {min: 3, max: 20}, lag_days: 0, decimals: 1}
+  - {id: calories, name: Calories, unit: kcal, group: nutrition, kind: daily, aggregation: sum,
+     meaningful_change: 250, good_direction: lower, plausible_range: {min: 0, max: 10000}, lag_days: 0, decimals: 0}
+  - {id: protein, name: Protein, unit: g, group: nutrition, kind: daily, aggregation: sum,
+     meaningful_change: 15, good_direction: higher, plausible_range: {min: 0, max: 500}, lag_days: 0, decimals: 0}
+  - {id: fiber, name: Fiber, unit: g, group: nutrition, kind: daily, aggregation: sum,
+     meaningful_change: 5, good_direction: higher, reference_range: {min: 25},
+     plausible_range: {min: 0, max: 200}, lag_days: 0, decimals: 0}
+  - {id: carbs, name: Carbohydrates, unit: g, group: nutrition, kind: daily, aggregation: sum,
+     meaningful_change: 30, good_direction: neutral, plausible_range: {min: 0, max: 1000}, lag_days: 0, decimals: 0}
+  - {id: sat_fat, name: Saturated fat, unit: g, group: nutrition, kind: daily, aggregation: sum,
+     meaningful_change: 5, good_direction: lower, reference_range: {max: 20},
+     plausible_range: {min: 0, max: 300}, lag_days: 0, decimals: 0}
+  - {id: unsat_fat, name: Unsaturated fat, unit: g, group: nutrition, kind: daily, aggregation: sum,
+     meaningful_change: 8, good_direction: neutral, plausible_range: {min: 0, max: 300}, lag_days: 0, decimals: 0}
+  - {id: meetings_count, name: Meetings, unit: meetings, group: work_context, kind: context, aggregation: sum,
+     meaningful_change: 2, good_direction: neutral, plausible_range: {min: 0, max: 30}, lag_days: null, decimals: 0}
+  - {id: meeting_hours, name: Meeting hours, unit: h, group: work_context, kind: context, aggregation: sum,
+     meaningful_change: 1, good_direction: neutral, plausible_range: {min: 0, max: 16}, lag_days: null, decimals: 1}
+  - {id: first_start, name: First meeting start, unit: time, group: work_context, kind: context, value_type: time,
+     aggregation: min, meaningful_change: 30, good_direction: neutral,
+     plausible_range: {min: "00:00", max: "23:59"}, lag_days: null, decimals: 0}
+  - {id: last_end, name: Last meeting end, unit: time, group: work_context, kind: context, value_type: time,
+     aggregation: max, meaningful_change: 30, good_direction: neutral,
+     plausible_range: {min: "00:00", max: "23:59"}, lag_days: null, decimals: 0}
+  - {id: back_to_back_blocks, name: Back-to-back blocks, unit: blocks, group: work_context, kind: context,
+     aggregation: sum, meaningful_change: 1, good_direction: neutral, plausible_range: {min: 0, max: 20},
+     lag_days: null, decimals: 0}
+  - {id: workday_outside_hours, name: Work outside 8 AM to 7 PM, unit: h, group: work_context, kind: context,
+     aggregation: sum, meaningful_change: 1, good_direction: neutral, plausible_range: {min: 0, max: 24},
+     lag_days: null, decimals: 1}
