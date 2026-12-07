@@ -73,7 +73,7 @@ def test_rerunning_migrations_is_a_noop(tmp_path):
 def test_sync_registry_mirrors_yaml(conn, reg):
     sync_registry(conn, reg)
     sync_registry(conn, reg)
-    assert conn.execute("SELECT COUNT(*) FROM metric_def").fetchone()[0] == 20
+    assert conn.execute("SELECT COUNT(*) FROM metric_def").fetchone()[0] == 24
     row = conn.execute("SELECT ref_max, lag_days FROM metric_def WHERE id='hba1c'").fetchone()
     assert row == (5.7, 0)
 

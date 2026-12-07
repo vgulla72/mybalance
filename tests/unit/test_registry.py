@@ -18,9 +18,9 @@ def write(tmp_path, body):
 
 def test_shipped_registry_loads_all_v1_metrics():
     reg = load_registry(DEFAULT_PATH)
-    assert len(reg) == 20
+    assert len(reg) == 24
     assert {m.id for m in reg.list(group="labs")} == {"fasting_glucose", "hba1c"}
-    assert len(reg.list(kind="context")) == 6
+    assert len(reg.list(kind="context")) == 10
     assert reg.get("first_start").plausible_range.max == 23 * 60 + 59
     assert reg.get("sleep_score").lag_days == 1
     assert reg.get("meetings_count").lag_days is None
@@ -83,4 +83,4 @@ def test_time_metric_parses_hh_mm(tmp_path):
     m = load_registry(write(tmp_path, body)).get("bedtime")
     assert m.parse_value("22:45") == 22 * 60 + 45
     with pytest.raises(ValueError):
-        m.parse_value("25:00")
+        m.parse_value("48:00")

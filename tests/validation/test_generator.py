@@ -251,3 +251,27 @@ def test_cli_writes_all_files(tmp_path):
     names = {p.name for p in (tmp_path / "control").iterdir()}
     assert names == {"observations.csv", "locations.csv", "calendar.csv", "calendar.ics",
                      "mfp_nutrition.csv", "ground_truth.json"}  # fmt: skip
+
+
+# Addendum B: circadian timing
+def test_timing_metrics_by_location():
+    d = ds()
+    f = frame(d)
+    ok = ~f["travel"] & ~f["jetlag"]
+    by = f[ok].groupby("home")[["bedtime", "wake_time"]].mean()
+    assert by.loc["korea", "bedtime"] == pytest.approx(23 * 60, abs=20)
+    assert by.loc["india", "wake_time"] == pytest.approx(5 * 60 + 15, abs=20)
+    sea_late = f[ok & (f["home"] == "seattle") & f["late_prev"]]["bedtime"]
+    assert 24 * 60 <= sea_late.mean() <= 25 * 60 + 30  # ~0:30-1:30 AM after late finishes
+    meals = {m for _, m, _ in d.observations if m in ("first_meal_time", "last_meal_time")}
+    assert meals == {"first_meal_time", "last_meal_time"}
+    for date, m, _ in d.observations:
+        if m in ("first_meal_time", "last_meal_time"):
+            assert d.flags[date]["food_logged"]
+    assert "rhythm" in d.ground_truth
+
+
+def test_bedtime_after_midnight_written_as_hh_over_24():
+    text = files()["observations.csv"].decode()
+    assert any(line.split(",")[1] == "bedtime" and int(line.split(",")[2][:2]) >= 24
+               for line in text.splitlines()[1:])  # fmt: skip
