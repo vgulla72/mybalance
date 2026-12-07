@@ -49,7 +49,12 @@ class ParseResult:
 
 
 def _check_row(
-    row: dict[str, Any], line: int, registry: Registry, default_source: str, result: ParseResult
+    row: dict[str, Any],
+    line: int,
+    registry: Registry,
+    default_source: str,
+    result: ParseResult,
+    today: dt.date | None = None,
 ) -> None:
     result.rows_read += 1
 
@@ -66,6 +71,8 @@ def _check_row(
         date = dt.date.fromisoformat(str(row.get("date") or "").strip())
     except ValueError:
         return skip(f"bad date: {row.get('date')!r} (use YYYY-MM-DD)")
+    if date > (today or dt.date.today()):
+        return skip(f"future date: {date.isoformat()}")
     raw_value = row.get("value")
     if raw_value is None or str(raw_value).strip() == "":
         return skip("missing value")
@@ -85,7 +92,9 @@ def _check_row(
     result.observations_by_source.setdefault(source, []).append(Observation(date, mid, value))
 
 
-def parse_csv(text: str, registry: Registry, default_source: str = "csv") -> ParseResult:
+def parse_csv(
+    text: str, registry: Registry, default_source: str = "csv", today: dt.date | None = None
+) -> ParseResult:
     result = ParseResult()
     reader = csv.DictReader(io.StringIO(text))
     header = {h.strip() for h in (reader.fieldnames or [])}
@@ -94,11 +103,13 @@ def parse_csv(text: str, registry: Registry, default_source: str = "csv") -> Par
         raise ValueError(f"CSV header is missing column(s): {', '.join(sorted(missing))}")
     for line, row in enumerate(reader, start=2):
         clean = {(k or "").strip(): v for k, v in row.items()}
-        _check_row(clean, line, registry, default_source, result)
+        _check_row(clean, line, registry, default_source, result, today)
     return result
 
 
-def parse_json(text: str, registry: Registry, default_source: str = "json") -> ParseResult:
+def parse_json(
+    text: str, registry: Registry, default_source: str = "json", today: dt.date | None = None
+) -> ParseResult:
     doc = json.loads(text)
     if not isinstance(doc, dict) or not isinstance(doc.get("observations"), list):
         raise ValueError('JSON must be an object with an "observations" list')
@@ -108,7 +119,7 @@ def parse_json(text: str, registry: Registry, default_source: str = "json") -> P
             result.rows_read += 1
             result.skipped.append({"row": i, "reason": "not an object", "data": row})
             continue
-        _check_row(row, i, registry, default_source, result)
+        _check_row(row, i, registry, default_source, result, today)
     return result
 
 
