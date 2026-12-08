@@ -8,6 +8,7 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 import numpy as np
+import pandas as pd
 
 from mybalance.generator.rotation import TIMEZONES, Day, build_rotation, is_holiday
 from mybalance.workcontext import LocalEvent, local_metrics
@@ -43,12 +44,34 @@ EFFECTS = {
     "P9": 350.0,  # calories on logged Seattle days that end after 10 PM
     "travel_sleep": -10.0,  # disrupted sleep on the travel day itself
     "travel_steps": -3000.0,
+    # Physiology (2026-12-08): the nights P1 and travel disturb also raise next-morning
+    # resting HR, as short or late sleep does in real wearable data.
+    "P1_rhr": 1.0,
+    "travel_rhr": 2.0,
 }
+# How the metrics move together (see docs/sample-data-physiology.md for sources).
+PHYSIOLOGY: dict[str, Any] = {
+    "sleep_hours_at_80": 7.5,  # sleep score 80 ~ 7.5 h asleep (score is mostly duration)
+    "sleep_points_per_hour": 8.0,  # one hour less sleep ~ 8 points lower
+    "sleep_hours_sd": 0.25,
+    "rhr_sleep_corr": -0.35,  # a worse night than usual comes with a higher resting HR
+    "bp_sys": 120.0, "bp_dia": 78.0,  # persona's typical home reading (mmHg)
+    "bp_per_lost_hour": (2.0, 1.5),  # (sys, dia) per hour of sleep below 7.5 h, next morning
+    "bp_per_rhr_bpm": (0.4, 0.3),  # per bpm of resting HR above 60
+    "bp_per_1000_steps": (-0.8, -0.5),  # 7-day average steps vs 8,000
+    "bp_drift": (2.0, 1.5),  # stress/deconditioning in the last 6 weeks (with P7)
+    "bp_shared_sd": 5.0, "bp_sys_sd": 3.0, "bp_dia_sd": 2.5, "bp_dia_share": 0.55,
+    "bp_second_reading": (-3.0, -1.0),  # a second reading minutes later is usually lower
+    "fpg_at_5_4": 93.0, "fpg_per_a1c_point": 25.0, "fpg_sd": 4.0,  # fasting glucose vs HbA1c
+    "vo2_at_rhr_60": 42.0,  # VO2 max scales with 1/resting HR (Uth et al. 2004)
+    "vo2_per_1000_steps": 0.3, "vo2_sd": 0.3,
+    "meal_after_wake": 20, "meal_before_bed": 45,  # minutes
+}  # fmt: skip
 HBA1C_RISING = (5.4, 5.6, 5.8)
 # Addendum B: typical local timing by location (minutes after midnight; bedtime may
 # pass 24:00). Seattle bedtime after a late finish follows the last meeting instead.
 RHYTHM = {
-    "seattle": {"bedtime": 23 * 60 + 30, "wake_time": 8 * 60 + 30,
+    "seattle": {"bedtime": 24 * 60, "wake_time": 8 * 60 + 30,
                 "first_meal_time": 9 * 60 + 30, "last_meal_time": 22 * 60 + 30},
     "korea": {"bedtime": 23 * 60, "wake_time": 6 * 60 + 45,
               "first_meal_time": 7 * 60 + 30, "last_meal_time": 19 * 60 + 30},
@@ -182,7 +205,13 @@ def _balanced_noise(
     and calendar feature (weekday, schedule, travel, jet lag, drift), then scaled to
     sd 1. Every day still varies realistically, but no bucket's average is shifted
     by chance, so planted effects measure exactly and the control shows none."""
-    z = rng.standard_normal(len(groups))
+    return _orthogonalize(rng.standard_normal(len(groups)), groups, features, present)
+
+
+def _orthogonalize(
+    z: np.ndarray, groups: list[str], features: np.ndarray, present: np.ndarray
+) -> np.ndarray:
+    """Residualize z against the features within each group and rescale to sd 1."""
     out = np.zeros_like(z)
     for g in dict.fromkeys(groups):
         idx = np.flatnonzero((np.array(groups) == g) & present)
@@ -275,24 +304,37 @@ def generate(
     ).astype(float)
     groups = ["travel" if t else h for t, h in zip(travel, home, strict=True)]
 
-    def daily(metric: str, value_fn) -> None:
+    series: dict[str, np.ndarray] = {}  # daily value (NaN when not measured)
+    expected: dict[str, np.ndarray] = {}  # value without day-to-day noise
+    noise: dict[str, np.ndarray] = {}
+
+    def daily(metric: str, value_fn, couple: tuple[np.ndarray, float] | None = None) -> None:
         present = miss_rng.random(n) >= 0.05
         z = _balanced_noise(_rng(seed, f"noise-{metric}"), groups, features, present)
+        if couple is not None:  # correlate with another metric's day-to-day noise
+            other, rho = couple
+            z = _orthogonalize(rho * other + np.sqrt(1 - rho**2) * z, groups, features, present)
+        noise[metric] = z
+        vals, exp = np.full(n, np.nan), np.zeros(n)
         dup_rng = _rng(seed, f"dup-{metric}")
         for i in range(n):
+            mean, sd = base[metric][home[i]]
+            exp[i] = value_fn(i, mean)
             if not present[i]:
                 continue
-            mean, sd = base[metric][home[i]]
-            v = value_fn(i, mean) + sd * z[i]
+            v = exp[i] + sd * z[i]
             if metric == "steps":
                 v = max(0.0, round(v))
+                vals[i] = v
                 if dup_rng.random() < 0.02:  # occasional duplicate (split) readings
                     part = round(v * 0.4)
                     observations.append((dates[i], metric, float(part)))
                     v -= part
             else:
                 v = round(min(max(v, 0), 100) if metric == "sleep_score" else v)
+                vals[i] = v
             observations.append((dates[i], metric, float(v)))
+        series[metric], expected[metric] = vals, exp
 
     def sleep_fn(i: int, mean: float) -> float:
         if not eff:
@@ -312,37 +354,28 @@ def generate(
         if not eff:
             return mean
         return (mean + EFFECTS["P4"] * early_prev[i] + EFFECTS["P5_rhr"] * jetlag[i]
-                + EFFECTS["P7"] * drift[i])  # fmt: skip
+                + EFFECTS["P7"] * drift[i] + EFFECTS["P1_rhr"] * late_prev[i]
+                + EFFECTS["travel_rhr"] * travel[i])  # fmt: skip
 
+    PH = PHYSIOLOGY
     daily("sleep_score", sleep_fn)
     daily("steps", steps_fn)
-    daily("resting_hr", rhr_fn)
+    daily("resting_hr", rhr_fn, couple=(-noise["sleep_score"], -PH["rhr_sleep_corr"]))
 
-    # --- sparse labs and vitals ---
+    def filled(metric: str) -> np.ndarray:
+        return np.where(np.isnan(series[metric]), expected[metric], series[metric])
+
+    sleep, rhr = filled("sleep_score"), filled("resting_hr")
+    hours_rng = _rng(seed, "sleep-hours")
+    sleep_hours = np.clip(
+        PH["sleep_hours_at_80"] + (sleep - 80) / PH["sleep_points_per_hour"]
+        + PH["sleep_hours_sd"] * hours_rng.standard_normal(n), 3.5, 10.5,
+    )  # fmt: skip
+    steps7 = pd.Series(series["steps"]).rolling(7, min_periods=3).mean()
+    steps7 = steps7.fillna(np.nanmean(series["steps"])).to_numpy()
+
+    # --- sparse labs and vitals, derived from the same days' physiology ---
     lab = _rng(seed, "labs")
-    for d in dates:
-        if d.day == 15:
-            observations.append((d, "vo2_max", round(42 + 0.4 * lab.standard_normal(), 1)))
-    week_start = 0
-    while week_start < n:
-        week = list(range(week_start, min(week_start + 7, n)))
-        for i in sorted(
-            lab.choice(week, size=min(len(week), int(lab.integers(2, 4))), replace=False)
-        ):
-            for _ in range(2 if lab.random() < 0.1 else 1):
-                observations.append(
-                    (dates[i], "bp_systolic", float(round(122 + 6 * lab.standard_normal())))
-                )
-                observations.append(
-                    (dates[i], "bp_diastolic", float(round(79 + 4 * lab.standard_normal())))
-                )
-        week_start += 7
-    i = int(lab.integers(0, 21))
-    while i < n:
-        observations.append(
-            (dates[i], "fasting_glucose", float(round(95 + 4 * lab.standard_normal())))
-        )
-        i += int(lab.integers(28, 57))
     hba1c_idx = [n - 15 - 91 * k for k in range(4) if n - 15 - 91 * k >= 0][::-1]
     hba1c = []
     for k, i in enumerate(hba1c_idx):
@@ -353,6 +386,66 @@ def generate(
             v = round(5.4 + 0.05 * lab.standard_normal(), 1) if eff else 5.5
         observations.append((dates[i], "hba1c", v))
         hba1c.append((dates[i], v))
+    # HbA1c reflects ~3 months of glucose, so between readings it moves smoothly.
+    a1c_daily = np.interp(np.arange(n), hba1c_idx, [v for _, v in hba1c])
+    for i, d in enumerate(dates):
+        if d.day == 15:
+            past = slice(max(0, i - 29), i + 1)
+            rhr30 = float(np.nanmean(series["resting_hr"][past]))
+            steps30 = float(np.nanmean(series["steps"][past]))
+            vo2 = (PH["vo2_at_rhr_60"] * 60 / rhr30 + PH["vo2_per_1000_steps"]
+                   * (steps30 - 8500) / 1000 + PH["vo2_sd"] * lab.standard_normal())  # fmt: skip
+            observations.append((d, "vo2_max", round(vo2, 1)))
+    # Blood pressure: 2-3 home readings a week. Day-to-day noise is balanced against the
+    # calendar features (like the daily metrics) so chance alone cannot create a pattern.
+    bp_days: list[int] = []
+    week_start = 0
+    while week_start < n:
+        week = list(range(week_start, min(week_start + 7, n)))
+        k = min(len(week), int(lab.integers(2, 4)))
+        bp_days += sorted(int(i) for i in lab.choice(week, size=k, replace=False))
+        week_start += 7
+    on = np.zeros(n, bool)
+    on[bp_days] = True
+
+    def bp_noise(stream: str) -> np.ndarray:
+        return _balanced_noise(_rng(seed, stream), groups, features, on)
+
+    z_shared, z_sys, z_dia = bp_noise("bp-shared"), bp_noise("bp-sys"), bp_noise("bp-dia")
+    for i in bp_days:
+        lost = max(0.0, 7.5 - float(sleep_hours[i]))
+        state = np.array(PH["bp_per_lost_hour"]) * lost
+        state += np.array(PH["bp_per_rhr_bpm"]) * (rhr[i] - 60)
+        state += np.array(PH["bp_per_1000_steps"]) * (steps7[i] - 8000) / 1000
+        state += np.array(PH["bp_drift"]) * drift[i] * eff
+        shared = PH["bp_shared_sd"] * z_shared[i]
+        sys_v = PH["bp_sys"] + state[0] + shared + PH["bp_sys_sd"] * z_sys[i]
+        dia_v = PH["bp_dia"] + state[1] + PH["bp_dia_share"] * shared + PH["bp_dia_sd"] * z_dia[i]
+        observations.append((dates[i], "bp_systolic", float(round(sys_v))))
+        observations.append((dates[i], "bp_diastolic", float(round(dia_v))))
+        if lab.random() < 0.1:  # a second reading a few minutes later, usually a bit lower
+            d_sys, d_dia = PH["bp_second_reading"]
+            observations.append(
+                (dates[i], "bp_systolic", float(round(sys_v + d_sys + lab.standard_normal())))
+            )
+            observations.append(
+                (dates[i], "bp_diastolic", float(round(dia_v + d_dia + lab.standard_normal())))
+            )
+    # Fasting glucose every 4-8 weeks follows HbA1c. Its noise is made free of any
+    # time trend, so only a real HbA1c change moves it.
+    fpg_days = []
+    i = int(lab.integers(0, 21))
+    while i < n:
+        fpg_days.append(i)
+        i += int(lab.integers(28, 57))
+    zf = lab.standard_normal(len(fpg_days))
+    if len(fpg_days) >= 3:
+        X = np.column_stack([np.ones(len(fpg_days)), np.array(fpg_days, float)])
+        zf = zf - X @ np.linalg.lstsq(X, zf, rcond=None)[0]
+        zf = zf / (zf.std() or 1.0)
+    for i, z in zip(fpg_days, zf, strict=True):
+        fpg = PH["fpg_at_5_4"] + PH["fpg_per_a1c_point"] * (a1c_daily[i] - 5.4) + PH["fpg_sd"] * z
+        observations.append((dates[i], "fasting_glucose", float(round(fpg))))
 
     # --- nutrition: sporadic in Seattle (~35% of days, streaks of 2-5), rare elsewhere ---
     food = _rng(seed, "food")
@@ -391,29 +484,36 @@ def generate(
         for metric_id, v in t.items():
             observations.append((d, metric_id, v))
 
-    # --- timing (Addendum B): bedtime / wake dated by wake-up date; meals on logged days ---
+    # --- timing (Addendum B): bedtime / wake dated by wake-up date; meals on logged days.
+    # Bedtime comes from the evening's schedule; wake time = bedtime + that night's sleep.
     trng = _rng(seed, "timing")
     timing_missing = trng.random(n) < 0.05
+    bed = np.zeros(n)
     for i in range(n):
-        if timing_missing[i]:
-            continue
         r = RHYTHM[home[i]]
         shift = float(trng.uniform(60, 180)) if (jetlag[i] or travel[i]) else 0.0
         if home[i] == "seattle" and late_prev[i] and i > 0:
-            bed = context[dates[i - 1]]["last_end"] + LATE_WIND_DOWN + 20 * trng.standard_normal()
+            b_ = context[dates[i - 1]]["last_end"] + LATE_WIND_DOWN + 20 * trng.standard_normal()
         else:
-            bed = r["bedtime"] + 30 * trng.standard_normal()
-        wake = r["wake_time"] + 30 * trng.standard_normal()
-        observations.append((dates[i], "bedtime", float(round(bed + shift))))
-        observations.append((dates[i], "wake_time", float(round(min(wake + shift, 14 * 60)))))
+            b_ = r["bedtime"] + 30 * trng.standard_normal()
+        bed[i] = round(b_ + shift)
+    wake = np.clip(np.round(bed + sleep_hours * 60 - 24 * 60), 3 * 60, 14 * 60)
+    for i in range(n):
+        if timing_missing[i]:
+            continue
+        observations.append((dates[i], "bedtime", float(bed[i])))
+        observations.append((dates[i], "wake_time", float(wake[i])))
         if logged[i]:
+            r = RHYTHM[home[i]]
             sd = 60 if home[i] == "india" else 30  # India: irregular meals
-            meal_first = r["first_meal_time"] + sd * trng.standard_normal()
+            meal_first = max(r["first_meal_time"] + sd * trng.standard_normal(),
+                             wake[i] + PH["meal_after_wake"])  # fmt: skip
             meal_last = r["last_meal_time"] + sd * trng.standard_normal()
+            if i + 1 < n:  # finish eating before that night's bedtime
+                meal_last = min(meal_last, bed[i + 1] - PH["meal_before_bed"])
+            meal_last = max(meal_last, meal_first + 240)
             observations.append((dates[i], "first_meal_time", float(round(meal_first))))
-            observations.append(
-                (dates[i], "last_meal_time", float(round(max(meal_last, meal_first + 240))))
-            )
+            observations.append((dates[i], "last_meal_time", float(round(meal_last))))
 
     # --- work context as observations (local time) ---
     for d in dates:
@@ -514,10 +614,14 @@ def _ground_truth(sc, seed, start, end, days, flags, hba1c, exp_days, adhered) -
              "condition": "logged Seattle day whose workday ends after 22:00",
              "dates": [d.isoformat() for d, f in flags.items()
                        if f["food_logged"] and f["home"] == "seattle" and f["late"]]},
+            {"id": "P1b", "metric": "resting_hr", "effect": E["P1_rhr"], "lag_days": 1,
+             "condition": "previous local workday ended after 22:00 (short night)",
+             "dates": _dates(flags, "late_prev")},
             {"id": "E1", "metric": "sleep_score,steps", "effect": "emergent", "lag_days": 0,
              "condition": "Seattle Fri/Sat are meeting-free (meetings follow Korea Mon-Fri)"},
-            {"id": "travel", "metric": "sleep_score,steps",
-             "effect": {"sleep_score": E["travel_sleep"], "steps": E["travel_steps"]},
+            {"id": "travel", "metric": "sleep_score,steps,resting_hr",
+             "effect": {"sleep_score": E["travel_sleep"], "steps": E["travel_steps"],
+                        "resting_hr": E["travel_rhr"]},
              "lag_days": 0, "condition": "travel day", "dates": _dates(flags, "travel")},
         ]  # fmt: skip
     exp = None
@@ -533,6 +637,7 @@ def _ground_truth(sc, seed, start, end, days, flags, hba1c, exp_days, adhered) -
     return {
         "scenario": sc.name, "seed": seed, "start": start.isoformat(), "end": end.isoformat(),
         "baselines": PERSONA if sc.effects else CONTROL, "effects_on": sc.effects,
+        "physiology": PHYSIOLOGY,
         "stints": stints, "patterns": patterns, "experiment": exp,
         "rhythm": {"typical_minutes_by_location": RHYTHM, "late_finish_wind_down": LATE_WIND_DOWN,
                    "jetlag_shift_minutes": [60, 180], "noise_sd_minutes": 30,
