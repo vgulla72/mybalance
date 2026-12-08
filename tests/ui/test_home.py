@@ -143,8 +143,7 @@ def test_history_lists_imports_and_clear_all_needs_typed_confirmation(db):
 
 def test_coming_soon_pages(db):
     ack(db)
-    for p, title in (("views/trends.py", "Trends"), ("views/insights.py", "Insights"),
-                     ("views/suggestions.py", "Suggestions")):  # fmt: skip
+    for p, title in (("views/insights.py", "Insights"), ("views/suggestions.py", "Suggestions")):
         at = start(p)
         assert at.title[0].value == title
         assert at.info[0].value.startswith("Coming soon.")

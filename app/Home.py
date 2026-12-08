@@ -20,7 +20,7 @@ V = APP / "views"
 pages = {
     "Overview": [st.Page(V / "home.py", title="Home", icon=":material/home:", default=True)],
     "Explore": [
-        st.Page(V / "trends.py", title="Trends · soon", icon=":material/show_chart:"),
+        st.Page(V / "trends.py", title="Trends", icon=":material/show_chart:"),
         st.Page(V / "insights.py", title="Insights · soon", icon=":material/lightbulb:"),
     ],
     "Act": [st.Page(V / "suggestions.py", title="Suggestions · soon", icon=":material/flag:")],
