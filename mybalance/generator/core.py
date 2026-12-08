@@ -55,14 +55,17 @@ PHYSIOLOGY: dict[str, Any] = {
     "sleep_points_per_hour": 8.0,  # one hour less sleep ~ 8 points lower
     "sleep_hours_sd": 0.25,
     "rhr_sleep_corr": -0.35,  # a worse night than usual comes with a higher resting HR
-    "bp_sys": 120.0, "bp_dia": 78.0,  # persona's typical home reading (mmHg)
+    # BP and glucose calibrated to NHANES 2017-18, adults 35-55 (scripts/calibrate_nhanes.py)
+    "bp_sys": 122.0, "bp_dia": 78.0,  # typical home reading; NHANES men 35-55: 124/79
     "bp_per_lost_hour": (2.0, 1.5),  # (sys, dia) per hour of sleep below 7.5 h, next morning
-    "bp_per_rhr_bpm": (0.4, 0.3),  # per bpm of resting HR above 60
+    "bp_per_rhr_bpm": (0.12, 0.12),  # per bpm of resting HR above 60 (NHANES: 0.11 / 0.12)
     "bp_per_1000_steps": (-0.8, -0.5),  # 7-day average steps vs 8,000
     "bp_drift": (2.0, 1.5),  # stress/deconditioning in the last 6 weeks (with P7)
     "bp_shared_sd": 5.0, "bp_sys_sd": 3.0, "bp_dia_sd": 2.5, "bp_dia_share": 0.55,
-    "bp_second_reading": (-3.0, -1.0),  # a second reading minutes later is usually lower
-    "fpg_at_5_4": 93.0, "fpg_per_a1c_point": 25.0, "fpg_sd": 4.0,  # fasting glucose vs HbA1c
+    "bp_second_reading": (0.0, 0.0),  # NHANES: 2nd reading = 1st on average (-0.2 / +0.2)
+    "bp_repeat_sd": 3.5,  # NHANES: reading-to-reading sd within a sitting, 3.5 / 3.4 mmHg
+    # fasting glucose vs HbA1c; NHANES non-diabetic medians: 100 at 5.4-5.6%, 105 at 5.8-6.0%
+    "fpg_at_5_4": 99.0, "fpg_per_a1c_point": 12.0, "fpg_sd": 5.0,
     "vo2_at_rhr_60": 42.0,  # VO2 max scales with 1/resting HR (Uth et al. 2004)
     "vo2_per_1000_steps": 0.3, "vo2_sd": 0.3,
     "meal_after_wake": 20, "meal_before_bed": 45,  # minutes
@@ -423,13 +426,18 @@ def generate(
         dia_v = PH["bp_dia"] + state[1] + PH["bp_dia_share"] * shared + PH["bp_dia_sd"] * z_dia[i]
         observations.append((dates[i], "bp_systolic", float(round(sys_v))))
         observations.append((dates[i], "bp_diastolic", float(round(dia_v))))
-        if lab.random() < 0.1:  # a second reading a few minutes later, usually a bit lower
+        if lab.random() < 0.1:  # a second reading a few minutes later
             d_sys, d_dia = PH["bp_second_reading"]
+            rsd = PH["bp_repeat_sd"]
             observations.append(
-                (dates[i], "bp_systolic", float(round(sys_v + d_sys + lab.standard_normal())))
+                (dates[i], "bp_systolic", float(round(sys_v + d_sys + rsd * lab.standard_normal())))
             )
             observations.append(
-                (dates[i], "bp_diastolic", float(round(dia_v + d_dia + lab.standard_normal())))
+                (
+                    dates[i],
+                    "bp_diastolic",
+                    float(round(dia_v + d_dia + rsd * lab.standard_normal())),
+                )
             )
     # Fasting glucose every 4-8 weeks follows HbA1c. Its noise is made free of any
     # time trend, so only a real HbA1c change moves it.
