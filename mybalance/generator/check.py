@@ -50,7 +50,11 @@ def measure_effects(ds: Dataset) -> dict[str, float]:
     home = df.loc[resid.index, "home"].where(~df.loc[resid.index, "travel"], "travel")
     sd = resid.groupby(home).std()
     out["P3"] = float(sd["india"] / sd["seattle"])
-    r = _ols(df, "resting_hr", ["in_korea", "in_india", "early_prev", "jetlag", "drift"])
+    r = _ols(
+        df,
+        "resting_hr",
+        ["in_korea", "in_india", "early_prev", "jetlag", "drift", "late_prev", "travel"],
+    )
     out.update(P4=r["early_prev"], P5_rhr=r["jetlag"], P7=r["drift"])
     hb = [v for _, v in sorted((d, v) for d, m, v in ds.observations if m == "hba1c")]
     out["P8"] = hb[-1] - hb[-3]
