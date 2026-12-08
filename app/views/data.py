@@ -126,29 +126,34 @@ def run_sample_load(scenario: str) -> None:
 
 with load_tab:
     st.subheader("Choose a sample dataset")
-    show_tests = st.toggle(
-        "Show test scenarios",
-        help="Adds 3 experiment scenarios used to test the experiment tracker: real effect, "
-        "no effect, low adherence.",
+    persona_caption = (
+        "A made-up professional on Korea meeting hours who works from Seattle, Korea and India "
+        "each quarter. 12 months of data with built-in patterns (late Seattle nights, fewer "
+        "steps in Korea, jet lag and more) for myBalance to find. Food logged now and then, "
+        "mostly in Seattle."
     )
-    options = ["persona", "control"]
-    captions = [
-        "A professional on Korea meeting hours who works from Seattle, Korea and India each "
-        "quarter. 12 months, with planted patterns (late Seattle nights, fewer steps in Korea, "
-        "jet lag and more). Food logged now and then, mostly in Seattle.",
-        "Same travel and calendar, no patterns. Use it to check that myBalance doesn't invent "
-        "insights.",
-    ]
-    if show_tests:
-        options += ["exp_real_effect", "exp_no_effect", "exp_low_adherence"]
-        captions += [
-            "Persona plus a 4-week walking experiment that works.",
-            "Persona plus an experiment that changes nothing.",
-            "Persona plus an experiment followed on only 30% of days.",
+    show_tests = st.toggle(
+        "Show test datasets",
+        help="Datasets used to check that myBalance works: one with no patterns (it should find "
+        "nothing) and three for the experiment tracker. You don't need these.",
+    )
+    if not show_tests:
+        scenario = "persona"
+        with st.container(border=True):
+            st.markdown(f"**{dataset.SCENARIO_LABELS['persona']}**")
+            st.caption(persona_caption)
+    else:
+        options = ["persona", "control", "exp_real_effect", "exp_no_effect", "exp_low_adherence"]
+        captions = [
+            persona_caption,
+            "Same travel and calendar, no patterns. myBalance should find no insights here.",
+            "The sample professional plus a 4-week walking experiment that works.",
+            "The sample professional plus an experiment that changes nothing.",
+            "The sample professional plus an experiment followed on only 30% of days.",
         ]
-    scenario = st.radio("Sample dataset", options, captions=captions, key="scenario",
-                        format_func=lambda k: dataset.SCENARIO_LABELS[k],
-                        label_visibility="collapsed")  # fmt: skip
+        scenario = st.radio("Sample dataset", options, captions=captions, key="scenario",
+                            format_func=lambda k: dataset.SCENARIO_LABELS[k],
+                            label_visibility="collapsed")  # fmt: skip
     conn = get_conn()
     current = dataset.has_sample(conn)
     conn.close()
@@ -156,7 +161,7 @@ with load_tab:
         st.warning(f"You already have sample data loaded ({current}). Loading again replaces "
                    "the current sample data. Data you imported from files is kept.")  # fmt: skip
     pending = st.session_state.pop("pending_sample", None)
-    if st.button(f"Load {dataset.SCENARIO_LABELS[scenario]}", type="primary", key="load_sample"):
+    if st.button("Load sample data", type="primary", key="load_sample"):
         if current:
             confirm_replace(scenario, current)
         else:

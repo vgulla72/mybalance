@@ -62,14 +62,14 @@ def test_load_sample_then_home_shows_loaded_state(db):
     at = start("views/data.py")
     at.button(key="load_sample").click().run()
     assert not at.exception
-    assert any("Loaded Persona" in s.value for s in at.success)
+    assert any("Loaded Sample professional" in s.value for s in at.success)
     at.switch_page("views/home.py").run()
     assert at.title[0].value == "Home"
     labels = [m.label for m in at.metric]
     assert labels == ["Date range", "Days of data", "Metrics with data", "Last import"]
     assert at.metric[2].value == "24"
     assert "Where you worked" in texts(at)
-    assert "Sample · Persona" in texts(at)
+    assert "Sample professional (Seattle / Korea / India)" in texts(at)
 
 
 def test_reloading_sample_asks_to_replace(db):
@@ -78,12 +78,14 @@ def test_reloading_sample_asks_to_replace(db):
     at.button(key="load_sample").click().run()
     at.run()
     assert any("already have sample data" in w.value for w in at.warning)
+    assert not at.radio, "test datasets stay hidden by default"
+    at.toggle[0].set_value(True).run()
     at.radio(key="scenario").set_value("control").run()
     at.button(key="load_sample").click().run()
     replace = [b for b in at.button if b.label == "Replace"]
     assert replace, "expected the replace dialog"
     replace[0].click().run()
-    assert any("Loaded Control" in s.value for s in at.success)
+    assert any("Loaded Test: no patterns" in s.value for s in at.success)
 
 
 def upload(at, name):
