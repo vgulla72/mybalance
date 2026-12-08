@@ -23,11 +23,11 @@ from mybalance.store import finish_import, start_import
 
 SAMPLE_SOURCE = "sample"
 SCENARIO_LABELS = {
-    "persona": "Persona",
-    "control": "Control",
-    "exp_real_effect": "Experiment: real effect",
-    "exp_no_effect": "Experiment: no effect",
-    "exp_low_adherence": "Experiment: low adherence",
+    "persona": "Sample professional (Seattle / Korea / India)",
+    "control": "Test: no patterns",
+    "exp_real_effect": "Test: experiment that works",
+    "exp_no_effect": "Test: experiment with no effect",
+    "exp_low_adherence": "Test: experiment rarely followed",
 }
 GROUP_LABELS = {
     "recovery": "Recovery", "activity": "Activity", "vitals": "Vitals", "labs": "Labs",
@@ -305,7 +305,7 @@ def dataset_label(conn: sqlite3.Connection) -> str:
     parts = []
     sample = has_sample(conn)
     if sample:
-        parts.append(f"Sample · {sample}")
+        parts.append(sample if sample.startswith("Sample") else f"Sample · {sample}")
     files = [r[0] for r in conn.execute(
         "SELECT DISTINCT file_name FROM import_log WHERE source='file' AND rows_loaded > 0 "
         "AND id IN (SELECT DISTINCT import_id FROM observation UNION "

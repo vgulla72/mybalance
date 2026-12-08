@@ -98,11 +98,11 @@ def test_load_sample_fast_and_replaces_only_sample(conn, reg, no_network):
     D.load_sample(conn, reg, "control", end=TODAY)
     n2 = conn.execute("SELECT COUNT(*) FROM observation WHERE source='sample'").fetchone()[0]
     assert n1 > 4000 and n2 > 4000
-    assert D.has_sample(conn) == "Control"
+    assert D.has_sample(conn) == "Test: no patterns"
     assert conn.execute("SELECT COUNT(*) FROM observation WHERE source='file'").fetchone()[0] == (
         file_rows
     )
-    assert D.dataset_label(conn) == "Sample · Control + mixed.csv"
+    assert D.dataset_label(conn) == "Sample · Test: no patterns + mixed.csv"
 
 
 def test_summary_after_sample(conn, reg):
