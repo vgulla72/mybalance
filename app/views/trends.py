@@ -129,6 +129,10 @@ try:
         st.page_link(page("data.py"), label="Go to Data", icon=":material/database:")
         st.stop()
 
+    focus = st.session_state.get("trend_focus")
+    if focus and not focus.get("applied"):
+        st.session_state["range"] = focus["range"]  # open on the range that shows it best
+        focus["applied"] = True
     with st.container(border=True):
         left, right = st.columns([1, 2], vertical_alignment="center")
         with left:
@@ -152,25 +156,42 @@ finally:
     conn.close()
 
 assert data is not None
+
+
+def draw_card(t: T.MetricTrend, highlight: list[str] | None = None) -> None:
+    with st.container(border=True):
+        st.markdown(card_header(t), unsafe_allow_html=True)
+        if not t.has_data:
+            hint = (
+                "Try 1Y or import a food log."
+                if t.metric.group == "nutrition"
+                else "Try a longer range."
+            )
+            st.markdown(
+                f"<div class='mb-empty'>No data in this period. {hint}</div>",
+                unsafe_allow_html=True,
+            )
+        else:
+            fig = trend_figure(t, data.locations, data.context, show_locations, highlight)
+            st.plotly_chart(fig, config=CONFIG, key=f"chart_{t.metric.id}")
+        note = caption(t)
+        if note:
+            st.caption(note)
+
+
+if focus:
+    focused = [t for t in data.trends if t.metric.id == focus["metric"]]
+    st.info(f"From Insights: {focus['headline']} The days it's about are circled in orange.")
+    if st.button("Show all metrics", key="clear_focus"):
+        del st.session_state["trend_focus"]
+        st.rerun()
+    if focused:
+        draw_card(focused[0], focus.get("dates"))
+    st.stop()
+
 for label, items in data.groups():
     with st.expander(label, expanded=True):
         cols = st.columns(2)
         for i, t in enumerate(items):
-            with cols[i % 2], st.container(border=True):
-                st.markdown(card_header(t), unsafe_allow_html=True)
-                if not t.has_data:
-                    hint = (
-                        "Try 1Y or import a food log."
-                        if t.metric.group == "nutrition"
-                        else ("Try a longer range.")
-                    )
-                    st.markdown(
-                        f"<div class='mb-empty'>No data in this period. {hint}</div>",
-                        unsafe_allow_html=True,
-                    )
-                else:
-                    fig = trend_figure(t, data.locations, data.context, show_locations)
-                    st.plotly_chart(fig, config=CONFIG, key=f"chart_{t.metric.id}")
-                note = caption(t)
-                if note:
-                    st.caption(note)
+            with cols[i % 2]:
+                draw_card(t)

@@ -5,6 +5,7 @@ from __future__ import annotations
 import pandas as pd
 import plotly.graph_objects as go
 
+from mybalance.feed import num
 from mybalance.trends import MetricTrend, fmt_time, fmt_value, location_runs
 
 BLUE = "#1F5FAD"
@@ -70,7 +71,11 @@ def _time_axis(lo: float, hi: float) -> dict:
 
 
 def trend_figure(
-    t: MetricTrend, locations: pd.Series, context: pd.DataFrame, show_locations: bool
+    t: MetricTrend,
+    locations: pd.Series,
+    context: pd.DataFrame,
+    show_locations: bool,
+    highlight: list[str] | None = None,
 ) -> go.Figure:
     m = t.metric
     x = t.days
@@ -158,6 +163,19 @@ def trend_figure(
             hoverinfo="skip",
         )
 
+    if highlight:  # days an insight is about, ringed in work orange
+        hl = pd.DatetimeIndex(pd.to_datetime(highlight)).intersection(x)
+        hv = vals.reindex(hl).dropna()
+        if m.kind == "daily" and len(hv) < len(hl) // 2:
+            hv = t.rolling.reindex(hl).dropna()
+        fig.add_scatter(
+            x=hv.index,
+            y=hv.values,
+            mode="markers",
+            marker={"color": "rgba(0,0,0,0)", "size": 11, "line": {"color": ORANGE, "width": 2}},
+            hoverinfo="skip",
+        )
+
     # one invisible trace carries the tooltip for every day
     fig.add_scatter(
         x=x,
@@ -205,4 +223,61 @@ def trend_figure(
         yaxis=yaxis,
         font={"family": "Source Sans Pro, sans-serif", "size": 11, "color": "#5B6672"},
     )
+    return fig
+
+
+# ---------------------------------------------------------------- Insights (F2.2)
+
+COMPARE_GREY = "#C9D1DA"
+
+
+def insight_figure(card, labels: tuple[str, str]) -> go.Figure:  # noqa: ANN001 (feed.Card)
+    """Small chart for one insight card: two bars (condition vs comparison), or the lab
+    readings as dots against the reference range."""
+    c, m = card.insight, card.metric
+    fig = go.Figure()
+    color = BLUE  # the tag pill carries better/worse; bars stay calm (no alarm colours)
+    if c.type == "lab_direction":
+        readings = c.condition["readings"]
+        x = [pd.Timestamp(d).strftime("%b %-d") for d, _ in readings]
+        y = [v for _, v in readings]
+        fig.add_scatter(
+            x=x, y=y, mode="lines+markers+text", text=[fmt_value(m, v) for v in y],
+            textposition="top center", line={"color": color, "width": 2},
+            marker={"size": 9, "color": color}, hoverinfo="skip", cliponaxis=False,
+        )  # fmt: skip
+        ref = m.reference_range
+        if ref and ref.max is not None:
+            fig.add_hline(y=ref.max, line={"color": "#5B6672", "dash": "dash", "width": 1},
+                          annotation_text="reference max", annotation_position="top left",
+                          annotation_font={"size": 10, "color": "#5B6672"})  # fmt: skip
+        lo = min(y + ([ref.max] if ref and ref.max is not None else []))
+        hi = max(y + ([ref.max] if ref and ref.max is not None else []))
+        pad = max((hi - lo) * 0.35, 0.1)
+        fig.update_yaxes(range=[lo - pad, hi + pad], visible=False)
+        fig.update_xaxes(tickfont={"size": 11, "color": "#5B6672"}, showgrid=False)
+    else:
+        if c.measure == "consistency":
+            vals = [c.difference, 1.0]
+            text = [f"{c.difference:.1f}× spread", "1.0×"]
+        else:
+            vals = [c.mean_in, c.mean_out]
+            text = [fmt_value(m, v) if m.value_type == "time" else num(m, v) for v in vals]
+        fig.add_bar(
+            y=list(labels), x=vals, orientation="h", text=text, textposition="outside",
+            marker={"color": [color, COMPARE_GREY]}, hoverinfo="skip", cliponaxis=False,
+            width=0.62,
+        )  # fmt: skip
+        if m.value_type == "time":
+            lo, hi = min(vals), max(vals)
+            fig.update_xaxes(range=[lo - 90, hi + 60])
+        else:
+            fig.update_xaxes(range=[0, max(vals) * 1.3 if max(vals) > 0 else 1])
+        fig.update_xaxes(visible=False)
+        fig.update_yaxes(autorange="reversed", tickfont={"size": 12, "color": "#1F2933"},
+                         showgrid=False)  # fmt: skip
+    fig.update_layout(
+        height=118, margin={"l": 4, "r": 8, "t": 14, "b": 4}, showlegend=False,
+        plot_bgcolor="white", paper_bgcolor="white", font={"size": 12},
+    )  # fmt: skip
     return fig
